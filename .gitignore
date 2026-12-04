@@ -1,0 +1,17 @@
+# Virtual environment
+.venv/
+venv/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Exported audio & OS clutter
+*.wav
+*.flac
+*.ogg
+*.mp3
+.DS_Store
+Thumbs.db
