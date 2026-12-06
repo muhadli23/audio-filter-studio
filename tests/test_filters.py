@@ -19,7 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from audio_io import DEMO_PRESETS, generate_demo_track, load_audio, save_audio
+from audio_io import DEMO_PRESETS, AudioPlayer, generate_demo_track, load_audio, save_audio
 from filters import (
     BAND_LABELS,
     FAMILY_LABELS,
@@ -279,10 +279,107 @@ class TestFiltersAndStudio(unittest.TestCase):
         fig.savefig(buf, format="png")
         self.assertGreater(buf.tell(), 1000)
 
-        render_spectrograms(fig, orig_mono, filt_mono, track.sample_rate, cfg)
-        buf = io.BytesIO()
-        fig.savefig(buf, format="png")
-        self.assertGreater(buf.tell(), 1000)
+        for scale in ("log", "linear"):
+            render_spectrograms(
+                fig,
+                orig_mono,
+                filt_mono,
+                track.sample_rate,
+                cfg,
+                freq_scale=scale,  # type: ignore[arg-type]
+            )
+            buf = io.BytesIO()
+            fig.savefig(buf, format="png")
+            self.assertGreater(buf.tell(), 1000)
+
+    def test_stereo_clipping_and_narrow_bpf_metrics(self) -> None:
+        # Opposite-phase stereo peaks cancel in mono mixdown but still clip in stereo
+        n = 4096
+        left = np.zeros(n, dtype=np.float64)
+        right = np.zeros(n, dtype=np.float64)
+        left[1000] = 1.15
+        right[1000] = -0.85
+        stereo_out = np.column_stack([left, right])
+        stereo_in = stereo_out * 0.5
+
+        cfg = FilterConfig(band="lowpass", family="butterworth", cutoff_hz=1200.0, order=4)
+        metrics_stereo = compute_metrics(stereo_in, stereo_out, self.fs, cfg)
+        self.assertGreater(metrics_stereo.peak_out, 1.0)
+        self.assertTrue(metrics_stereo.clipping_risk)
+
+        # Narrow BPF should still measure positive Chebyshev I passband ripple
+        narrow_cfg = FilterConfig(
+            band="bandpass",
+            family="cheby1",
+            low_cut_hz=950.0,
+            high_cut_hz=1050.0,
+            order=4,
+            rp_db=3.0,
+        )
+        metrics_narrow = compute_metrics(self.three_tone, self.three_tone, self.fs, narrow_cfg)
+        self.assertGreater(metrics_narrow.passband_ripple_db, 0.1)
+
+    def test_audio_player_gain_and_mute_state(self) -> None:
+        player = AudioPlayer()
+        player.set_gain(0.65)
+        self.assertAlmostEqual(player.gain, 0.65, places=3)
+        player.set_gain(5.0)
+        self.assertAlmostEqual(player.gain, 1.5, places=3)
+        player.set_muted(True)
+        self.assertTrue(player.is_muted)
+        player.set_muted(False)
+        self.assertFalse(player.is_muted)
+        player.close()
+
+    def test_web_studio_state_and_assets(self) -> None:
+        from web_server import WEB_DIR, StudioState
+
+        # Verify web UI assets exist and carry core markers
+        html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+        css = (WEB_DIR / "styles.css").read_text(encoding="utf-8")
+        js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+        self.assertIn("filterstudio", html)
+        self.assertIn("--indigo-bar", css)
+        self.assertIn("drawBarVisualizer", js)
+
+        # Verify StudioState API methods end-to-end
+        studio = StudioState()
+        state = studio.get_state()
+        self.assertEqual(state["config"]["band"], "lowpass")
+        self.assertGreater(len(state["bode"]["freqs"]), 100)
+        self.assertEqual(len(state["waveform"]["bars_filt"]), 84)
+
+        updated = studio.update_filter(
+            {
+                "config": {
+                    "band": "bandpass",
+                    "family": "elliptic",
+                    "low_cut_hz": 350.0,
+                    "high_cut_hz": 3200.0,
+                    "order": 4,
+                    "rp_db": 1.0,
+                    "rs_db": 45.0,
+                    "zero_phase": False,
+                },
+                "compare_all": True,
+                "phase_mode": "group_delay",
+            }
+        )
+        self.assertEqual(updated["config"]["band"], "bandpass")
+        self.assertEqual(updated["config"]["family"], "elliptic")
+        self.assertIn("butterworth", updated["bode"]["compare"])
+
+        spec = studio.get_spectrogram("log")
+        self.assertEqual(spec["scale"], "log")
+        self.assertGreater(spec["rows"], 0)
+        self.assertEqual(len(spec["filt"]), spec["rows"] * spec["cols"])
+
+        wav = studio.get_wav("filtered")
+        self.assertTrue(wav.startswith(b"RIFF"))
+
+        fname, exp = studio.export_audio_bytes(fmt="wav", normalize=True)
+        self.assertTrue(fname.endswith(".wav"))
+        self.assertTrue(exp.startswith(b"RIFF"))
 
 
 if __name__ == "__main__":
