@@ -293,6 +293,8 @@ class AudioPlayer:
         self._playing: bool = False
         self._loop: bool = True
         self._source_mode: PlaybackSource = "filtered"
+        self._gain: float = 1.0
+        self._muted: bool = False
         self._prev_buffer: np.ndarray | None = None
         self._xfade_remaining: int = 0
         self._xfade_total: int = 256
@@ -308,11 +310,21 @@ class AudioPlayer:
         with self._lock:
             return self._source_mode
 
+    @property
+    def gain(self) -> float:
+        with self._lock:
+            return self._gain
+
+    @property
+    def is_muted(self) -> bool:
+        with self._lock:
+            return self._muted
+
     def _prepare_buffer(self, data: np.ndarray) -> np.ndarray:
         arr = np.asarray(data, dtype=np.float32)
         if arr.ndim == 1:
             arr = arr[:, np.newaxis]
-        return np.clip(arr, -1.0, 1.0)
+        return np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
 
     def _active_buffer_unlocked(self) -> np.ndarray:
         return self._original if self._source_mode == "original" else self._filtered
@@ -370,6 +382,15 @@ class AudioPlayer:
     def set_loop(self, enabled: bool) -> None:
         with self._lock:
             self._loop = bool(enabled)
+
+    def set_gain(self, gain: float) -> None:
+        """Set playback output gain (0.0 to 1.5 linear)."""
+        with self._lock:
+            self._gain = float(np.clip(gain, 0.0, 1.5))
+
+    def set_muted(self, muted: bool) -> None:
+        with self._lock:
+            self._muted = bool(muted)
 
     def seek_fraction(self, fraction: float) -> None:
         with self._lock:
@@ -435,6 +456,14 @@ class AudioPlayer:
 
                 self._pos += chunk
                 out_idx += chunk
+
+            effective_gain = 0.0 if self._muted else self._gain
+            if effective_gain == 0.0:
+                outdata.fill(0.0)
+            else:
+                if effective_gain != 1.0:
+                    outdata *= effective_gain
+                np.clip(outdata, -1.0, 1.0, out=outdata)
 
     def _ensure_stream(self) -> bool:
         if self._stream is not None and self._stream.active:
