@@ -64,6 +64,13 @@
   let hoverBarIdx = -1;
   let filterDebounce = null;
   let pendingReqId = 0;
+  let specLoading = false;
+  let rafId = null;
+  let lastFrameTs = 0;
+  let activeModalId = null;
+  let lastFocusedBeforeModal = null;
+  let retryHandler = null;
+  const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   // ==================== WEB AUDIO ENGINE ====================
   const audio = {
@@ -183,7 +190,10 @@
         if (this.isPlaying && !loopEnabled && this.srcFilt === sF) {
           this.isPlaying = false;
           this.offsetSec = 0;
+          stopAnimLoop();
           updatePlayButtons();
+          updateTimeUI();
+          drawPlayheads();
           setStatus("Playback finished.");
         }
       };
@@ -199,6 +209,7 @@
     },
 
     async togglePlay() {
+      if (!appState) return;
       const ctx = this.ensureCtx();
       if (ctx.state === "suspended") {
         await ctx.resume();
@@ -207,17 +218,28 @@
         this.offsetSec = this.getCurrentTime();
         this.stopNodes();
         this.isPlaying = false;
+        stopAnimLoop();
         updatePlayButtons();
         setStatus("Playback paused.");
       } else {
-        if (!this.origBuf || this.loadedVersion !== appState.audio_version) {
-          setStatus("Buffering audio...");
-          await this.loadBuffers(appState.audio_version, !this.origBuf);
+        try {
+          if (!this.origBuf || this.loadedVersion !== appState.audio_version) {
+            setStatus("Buffering audio...");
+            await this.loadBuffers(appState.audio_version, !this.origBuf);
+          }
+          clearAlert();
+          this.isPlaying = true;
+          this.startNodes(this.offsetSec);
+          startAnimLoop();
+          updatePlayButtons();
+          setStatus(abMode === "original" ? "Playing: Original (A)" : "Playing: Filtered (B)");
+        } catch (err) {
+          this.isPlaying = false;
+          stopAnimLoop();
+          updatePlayButtons();
+          setStatus(`Playback error: ${err.message}`);
+          showAlert(`Could not load audio buffers: ${err.message}`, () => this.togglePlay());
         }
-        this.isPlaying = true;
-        this.startNodes(this.offsetSec);
-        updatePlayButtons();
-        setStatus(abMode === "original" ? "Playing: Original (A)" : "Playing: Filtered (B)");
       }
     },
 
@@ -225,7 +247,9 @@
       this.stopNodes();
       this.isPlaying = false;
       this.offsetSec = 0;
+      stopAnimLoop();
       updatePlayButtons();
+      updateTimeUI();
       setStatus("Playback stopped.");
       drawPlayheads();
     },
@@ -308,6 +332,37 @@
     $("statusBanner").textContent = msg;
   }
 
+  function setBusy(busy) {
+    const area = $("canvasArea");
+    if (area) area.setAttribute("aria-busy", String(Boolean(busy)));
+  }
+
+  function showAlert(msg, onRetry = null) {
+    retryHandler = onRetry;
+    $("studioAlertText").textContent = msg;
+    $("retryBootBtn").hidden = !onRetry;
+    $("studioAlertBanner").hidden = false;
+  }
+
+  function clearAlert() {
+    retryHandler = null;
+    $("studioAlertBanner").hidden = true;
+    $("studioAlertText").textContent = "";
+  }
+
+  function drawCanvasMessage(canvasId, message) {
+    const el = $(canvasId);
+    if (!el) return;
+    const { ctx, w, h } = prepCanvas(el);
+    ctx.fillStyle = "#fafbfd";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#556175";
+    ctx.font = "12px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(message, w / 2, h / 2);
+  }
+
   function prepCanvas(canvas) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const rect = canvas.getBoundingClientRect();
@@ -358,16 +413,21 @@
         if (reqId !== pendingReqId) return;
         appState = next;
         specData = null;
+        clearAlert();
         renderAllUI();
         if (activeView === "spectrogram") {
           await loadSpectrogram();
         }
         if (audio.isPlaying) {
-          audio.loadBuffers(appState.audio_version, false);
+          audio.loadBuffers(appState.audio_version, false).catch((err) => {
+            setStatus(`Buffer update failed: ${err.message}`);
+            showAlert(`Audio buffer refresh failed: ${err.message}`, () => syncFilterToServer(true));
+          });
         }
         setStatus(`Updated · ${appState.metrics.cutoff_summary}`);
       } catch (err) {
         setStatus(`Error: ${err.message}`);
+        showAlert(`Filter update failed: ${err.message}`, () => syncFilterToServer(true));
       }
     };
 
@@ -382,13 +442,23 @@
   async function loadSpectrogram() {
     if (!appState) return;
     const scale = appState.view_options.spec_scale || "log";
+    specLoading = true;
+    setBusy(true);
     setStatus("Computing spectrogram...");
+    drawSpectrograms();
     try {
       specData = await apiGet(`/api/spectrogram?scale=${encodeURIComponent(scale)}&v=${appState.audio_version}`);
+      specLoading = false;
+      setBusy(false);
+      clearAlert();
       drawSpectrograms();
       setStatus("Ready");
     } catch (err) {
+      specLoading = false;
+      setBusy(false);
       setStatus(`Spectrogram error: ${err.message}`);
+      showAlert(`Could not compute spectrogram: ${err.message}`, () => loadSpectrogram());
+      drawSpectrograms();
     }
   }
 
@@ -429,11 +499,13 @@
       lbl.textContent = "Pause Audio";
       icon.innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
       dockBtn.textContent = "⏸";
+      dockBtn.setAttribute("aria-label", "Pause audio");
     } else {
       cta.classList.remove("is-playing");
       lbl.textContent = "Play Audio";
       icon.innerHTML = '<polygon points="6 4 20 12 6 20 6 4"/>';
       dockBtn.textContent = "▶";
+      dockBtn.setAttribute("aria-label", "Play audio");
     }
   }
 
@@ -455,7 +527,7 @@
     dot.classList.toggle("is-clip", m.clipping_risk);
     dot.textContent = m.clipping_risk ? "!" : "OK";
     sub.textContent = m.clipping_risk
-      ? "Peak > 1.0 — keep Normalize on Export"
+      ? "Peak > 1.0: keep Normalize on Export"
       : "Stereo peak headroom safe";
   }
 
@@ -473,7 +545,9 @@
 
     // Sidebar Band & Family
     document.querySelectorAll(".band-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.band === config.band);
+      const isAct = b.dataset.band === config.band;
+      b.classList.toggle("active", isAct);
+      b.setAttribute("aria-checked", String(isAct));
     });
     $("familySelect").value = config.family;
     const famInfo = catalog.families.find((f) => f.key === config.family);
@@ -551,14 +625,17 @@
       : config.zero_phase
       ? `Order ${config.order}, Eff. ${config.order * 2} Zero-Phase`
       : `Order ${config.order}`;
-    $("bodeTitle").textContent = `Frequency Response — ${bandLabel} | ${famInfo?.label || config.family} (${ordTag})`;
-    $("spectrumTitle").textContent = `Frequency Spectrum — ${bandLabel}`;
-    $("specFiltTitle").textContent = `Filtered Spectrogram — ${bandLabel} | ${famInfo?.label || config.family}`;
+    $("bodeTitle").textContent = `Frequency Response: ${bandLabel} | ${famInfo?.label || config.family} (${ordTag})`;
+    if (hoverBodeX === null) {
+      $("bodeReadout").textContent = "Hover curve to inspect exact magnitude and frequency";
+    }
+    $("spectrumTitle").textContent = `Frequency Spectrum: ${bandLabel}`;
+    $("specFiltTitle").textContent = `Filtered Spectrogram: ${bandLabel} | ${famInfo?.label || config.family}`;
     $("specOrigTitle").textContent = `Original Signal Spectrogram (${view_options.spec_scale === "linear" ? "Linear Scale" : "Log Scale"})`;
 
     $("phaseTitle").textContent =
       view_options.phase_mode === "group_delay"
-        ? "Group Delay — Passband & Transition (> -25 dB)"
+        ? "Group Delay: Passband & Transition (> -25 dB)"
         : "Unwrapped Phase Response";
     $("phaseReadout").textContent =
       view_options.phase_mode === "group_delay"
@@ -568,10 +645,14 @@
         : "Causal phase shift vs. frequency";
 
     document.querySelectorAll("[data-phase]").forEach((b) => {
-      b.classList.toggle("active", b.dataset.phase === view_options.phase_mode);
+      const isAct = b.dataset.phase === view_options.phase_mode;
+      b.classList.toggle("active", isAct);
+      b.setAttribute("aria-checked", String(isAct));
     });
     document.querySelectorAll("[data-specscale]").forEach((b) => {
-      b.classList.toggle("active", b.dataset.specscale === view_options.spec_scale);
+      const isAct = b.dataset.specscale === view_options.spec_scale;
+      b.classList.toggle("active", isAct);
+      b.setAttribute("aria-checked", String(isAct));
     });
 
     // Bode Legend
@@ -603,6 +684,12 @@
     const cur = audio.getCurrentTime();
     const dur = audio.getDuration();
     $("timeReadout").textContent = `${fmtTime(cur)} / ${fmtTime(dur)}`;
+    const barWrap = $("barDockWrap");
+    if (barWrap) {
+      const pct = dur > 0 ? Math.round((cur / dur) * 100) : 0;
+      barWrap.setAttribute("aria-valuenow", String(pct));
+      barWrap.setAttribute("aria-valuetext", `${fmtTime(cur)} of ${fmtTime(dur)}`);
+    }
   }
 
   // ==================== CANVAS DRAWING ====================
@@ -629,7 +716,7 @@
       ctx.moveTo(pad.l, y);
       ctx.lineTo(pad.l + plotW, y);
       ctx.stroke();
-      ctx.fillStyle = "#7a869a";
+      ctx.fillStyle = "#556175";
       ctx.fillText(yFmt ? yFmt(yt) : String(yt), pad.l - 7, y);
     }
 
@@ -645,7 +732,7 @@
       ctx.moveTo(x, pad.t);
       ctx.lineTo(x, pad.t + plotH);
       ctx.stroke();
-      ctx.fillStyle = "#7a869a";
+      ctx.fillStyle = "#556175";
       ctx.fillText(fmtTickHz(ft), x, pad.t + plotH + 6);
     }
 
@@ -675,7 +762,7 @@
       if (x1 > x0) {
         ctx.fillRect(x0, pad.t, x1 - x0, plotH);
         if (x1 - x0 > 74) {
-          ctx.fillStyle = "rgba(190, 40, 68, 0.62)";
+          ctx.fillStyle = "#a41d37";
           ctx.font = "bold 9.5px Segoe UI, sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "top";
@@ -914,7 +1001,7 @@
     }
     const dur = track.duration_sec || 1;
     wc.ctx.font = "11px Consolas, monospace";
-    wc.ctx.fillStyle = "#7a869a";
+    wc.ctx.fillStyle = "#556175";
     wc.ctx.textAlign = "center";
     wc.ctx.textBaseline = "top";
     const steps = 6;
@@ -1009,10 +1096,14 @@
     if (!specData || !specData.rows || !flatData.length) {
       ctx.fillStyle = "#fafbfd";
       ctx.fillRect(pad.l, pad.t, pW, pH);
-      ctx.fillStyle = "#7a869a";
+      ctx.fillStyle = "#556175";
       ctx.font = "12px Segoe UI, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("Loading spectrogram...", pad.l + pW / 2, pad.t + pH / 2);
+      ctx.textBaseline = "middle";
+      const emptyMsg = specLoading
+        ? "Loading spectrogram..."
+        : "No spectrogram data available for this track. Load a longer audio signal.";
+      ctx.fillText(emptyMsg, pad.l + pW / 2, pad.t + pH / 2);
       return;
     }
 
@@ -1055,7 +1146,7 @@
     for (const ft of yTicks) {
       if (ft < fmin * 0.99 || ft > fmax * 1.01) continue;
       const y = yOfFreq(ft);
-      ctx.fillStyle = "#7a869a";
+      ctx.fillStyle = "#556175";
       ctx.fillText(fmtTickHz(ft), pad.l - 7, y);
       ctx.strokeStyle = "rgba(255,255,255,0.14)";
       ctx.lineWidth = 1;
@@ -1070,7 +1161,7 @@
     ctx.textBaseline = "top";
     for (let i = 0; i <= 6; i++) {
       const t = (duration * i) / 6;
-      ctx.fillStyle = "#7a869a";
+      ctx.fillStyle = "#556175";
       ctx.fillText(`${t.toFixed(1)}s`, pad.l + (pW * i) / 6, pad.t + pH + 5);
     }
 
@@ -1124,10 +1215,18 @@
   }
 
   function drawSpectrograms() {
-    if (!specData) return;
-    $("specDbRange").textContent = `${specData.vmin} dB → ${specData.vmax} dB`;
-    drawSingleSpectrogram($("specOrigCanvas"), specData.orig, false);
-    drawSingleSpectrogram($("specFiltCanvas"), specData.filt, true);
+    if (!specData) {
+      drawSingleSpectrogram($("specOrigCanvas"), [], false);
+      drawSingleSpectrogram($("specFiltCanvas"), [], true);
+      return;
+    }
+    if (specData.vmin != null && specData.vmax != null) {
+      $("specDbRange").textContent = `${specData.vmin} dB → ${specData.vmax} dB`;
+    } else {
+      $("specDbRange").textContent = "-- dB";
+    }
+    drawSingleSpectrogram($("specOrigCanvas"), specData.orig || [], false);
+    drawSingleSpectrogram($("specFiltCanvas"), specData.filt || [], true);
   }
 
   // Bottom 'Project Pushes'-inspired Vertical Bar Visualizer
@@ -1178,12 +1277,60 @@
   }
 
   // ==================== ANIMATION LOOP ====================
-  function tick() {
-    if (audio.isPlaying) {
+  function tick(ts) {
+    if (!audio.isPlaying) {
+      rafId = null;
+      return;
+    }
+    if (!reducedMotionQuery.matches || ts - lastFrameTs >= 250) {
+      lastFrameTs = ts;
       updateTimeUI();
       drawPlayheads();
     }
-    requestAnimationFrame(tick);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function startAnimLoop() {
+    if (rafId !== null) return;
+    lastFrameTs = 0;
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function stopAnimLoop() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  }
+
+  // ==================== MODAL FOCUS MANAGEMENT ====================
+  function getModalFocusables(modalEl) {
+    return Array.from(
+      modalEl.querySelectorAll(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((el) => !el.hidden && el.offsetParent !== null);
+  }
+
+  function openModal(id) {
+    const modal = $(id);
+    if (!modal) return;
+    lastFocusedBeforeModal = document.activeElement;
+    modal.hidden = false;
+    activeModalId = id;
+    const focusables = getModalFocusables(modal);
+    if (focusables.length) focusables[0].focus();
+  }
+
+  function closeModal(id) {
+    const modal = $(id);
+    if (!modal || modal.hidden) return;
+    modal.hidden = true;
+    if (activeModalId === id) activeModalId = null;
+    if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") {
+      lastFocusedBeforeModal.focus();
+    }
+    lastFocusedBeforeModal = null;
   }
 
   // ==================== EVENT WIRING ====================
@@ -1213,15 +1360,37 @@
     // Demo select & File Upload
     $("demoSelect").addEventListener("change", async (e) => {
       const key = e.target.value;
-      if (key === "__local__") return;
+      if (key === "__local__") {
+        $("demoSelect").value = appState?.track?.demo_key || "__local__";
+        $("fileInput").click();
+        return;
+      }
       audio.stop();
+      setBusy(true);
       setStatus("Loading demo signal...");
-      appState = await apiPost("/api/demo", { preset: key });
-      specData = null;
-      audio.origBuf = null;
-      renderAllUI();
-      if (activeView === "spectrogram") await loadSpectrogram();
-      setStatus(`Loaded: ${appState.track.name}`);
+      try {
+        appState = await apiPost("/api/demo", { preset: key });
+        specData = null;
+        audio.origBuf = null;
+        clearAlert();
+        renderAllUI();
+        if (activeView === "spectrogram") await loadSpectrogram();
+        setStatus(`Loaded: ${appState.track.name}`);
+      } catch (err) {
+        if (appState) $("demoSelect").value = appState.track.demo_key || "__local__";
+        setStatus(`Demo load failed: ${err.message}`);
+        showAlert(`Failed to load demo signal: ${err.message}`, () => {
+          $("demoSelect").value = key;
+          $("demoSelect").dispatchEvent(new Event("change"));
+        });
+      } finally {
+        setBusy(false);
+      }
+    });
+
+    $("retryBootBtn").addEventListener("click", () => {
+      if (typeof retryHandler === "function") retryHandler();
+      else boot();
     });
 
     $("openFileBtn").addEventListener("click", () => $("fileInput").click());
@@ -1229,6 +1398,7 @@
       const file = e.target.files?.[0];
       if (!file) return;
       audio.stop();
+      setBusy(true);
       setStatus(`Uploading ${file.name}...`);
       try {
         const res = await fetch("/api/upload", {
@@ -1241,11 +1411,15 @@
         appState = data;
         specData = null;
         audio.origBuf = null;
+        clearAlert();
         renderAllUI();
         if (activeView === "spectrogram") await loadSpectrogram();
         setStatus(`Loaded: ${appState.track.name}`);
       } catch (err) {
         setStatus(`Load failed: ${err.message}`);
+        showAlert(`Audio upload failed: ${err.message}`, () => $("fileInput").click());
+      } finally {
+        setBusy(false);
       }
       e.target.value = "";
     });
@@ -1408,6 +1582,7 @@
     $("muteBtn").addEventListener("click", () => {
       isMuted = !isMuted;
       $("muteBtn").classList.toggle("is-muted", isMuted);
+      $("muteBtn").setAttribute("aria-pressed", String(isMuted));
       $("muteBtn").textContent = isMuted ? "Muted" : "Vol";
       audio.applyGains(false);
       updateClipIndicators();
@@ -1447,6 +1622,30 @@
       scrubbing = true;
       audio.seekFraction(fracFromBarEvent(e));
     });
+    barWrap.addEventListener("keydown", (e) => {
+      const dur = audio.getDuration();
+      if (!dur) return;
+      const curFrac = audio.getCurrentTime() / dur;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        audio.seekFraction(curFrac - 0.02);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        audio.seekFraction(curFrac + 0.02);
+      } else if (e.key === "PageDown") {
+        e.preventDefault();
+        audio.seekFraction(curFrac - 0.1);
+      } else if (e.key === "PageUp") {
+        e.preventDefault();
+        audio.seekFraction(curFrac + 0.1);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        audio.seekFraction(0);
+      } else if (e.key === "End") {
+        e.preventDefault();
+        audio.seekFraction(1);
+      }
+    });
     window.addEventListener("mouseup", () => {
       scrubbing = false;
     });
@@ -1477,21 +1676,21 @@
     // Modals (Export & Guide)
     $("openExportBtn").addEventListener("click", () => {
       $("exportClipAlert").hidden = !(appState && appState.metrics.clipping_risk);
-      $("exportModal").hidden = false;
+      openModal("exportModal");
     });
     $("openGuideBtn").addEventListener("click", () => {
-      $("guideModal").hidden = false;
+      openModal("guideModal");
     });
 
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        $(btn.dataset.closeModal).hidden = true;
+        closeModal(btn.dataset.closeModal);
       });
     });
 
     document.querySelectorAll(".modal-backdrop").forEach((bd) => {
       bd.addEventListener("click", (e) => {
-        if (e.target === bd) bd.hidden = true;
+        if (e.target === bd) closeModal(bd.id);
       });
     });
 
@@ -1499,20 +1698,43 @@
       const fmt = $("exportFormat").value;
       const norm = $("exportNormCheck").checked ? "1" : "0";
       window.location.href = `/api/export?format=${encodeURIComponent(fmt)}&normalize=${norm}`;
-      $("exportModal").hidden = true;
+      closeModal("exportModal");
       setStatus(`Exporting filtered ${fmt.toUpperCase()}...`);
     });
 
     // Keyboard shortcuts
     window.addEventListener("keydown", (e) => {
+      if (activeModalId) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          closeModal(activeModalId);
+          return;
+        }
+        if (e.key === "Tab") {
+          const modalEl = $(activeModalId);
+          const focusables = modalEl ? getModalFocusables(modalEl) : [];
+          if (focusables.length) {
+            const first = focusables[0];
+            const last = focusables[focusables.length - 1];
+            if (e.shiftKey && document.activeElement === first) {
+              e.preventDefault();
+              last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+              e.preventDefault();
+              first.focus();
+            }
+          }
+          return;
+        }
+      }
       if (e.key === "Escape") {
-        $("exportModal").hidden = true;
-        $("guideModal").hidden = true;
+        closeModal("exportModal");
+        closeModal("guideModal");
         return;
       }
       if (e.key === "F1") {
         e.preventDefault();
-        $("guideModal").hidden = false;
+        openModal("guideModal");
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
@@ -1560,7 +1782,9 @@
   function setABMode(mode) {
     abMode = mode;
     document.querySelectorAll("[data-ab]").forEach((b) => {
-      b.classList.toggle("active", b.dataset.ab === mode);
+      const isAct = b.dataset.ab === mode;
+      b.classList.toggle("active", isAct);
+      b.setAttribute("aria-checked", String(isAct));
     });
     audio.applyGains(false);
     updateClipIndicators();
@@ -1573,7 +1797,10 @@
   async function switchView(view) {
     activeView = view;
     document.querySelectorAll(".nav-item").forEach((b) => {
-      b.classList.toggle("active", b.dataset.view === view);
+      const isAct = b.dataset.view === view;
+      b.classList.toggle("active", isAct);
+      if (isAct) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
     });
     document.querySelectorAll(".view-pane").forEach((p) => {
       p.classList.toggle("active", p.id === `view-${view}`);
@@ -1586,15 +1813,28 @@
   }
 
   // ==================== BOOT ====================
+  let eventsWired = false;
   async function boot() {
-    wireEvents();
+    if (!eventsWired) {
+      wireEvents();
+      eventsWired = true;
+    }
+    setBusy(true);
+    clearAlert();
+    setStatus("Loading audio signal...");
+    drawCanvasMessage("bodeMagCanvas", "Loading frequency response...");
+    drawCanvasMessage("bodePhaseCanvas", "Loading phase response...");
     try {
       appState = await apiGet("/api/state");
+      setBusy(false);
       renderAllUI();
       setStatus("Ready");
-      requestAnimationFrame(tick);
     } catch (err) {
+      setBusy(false);
       setStatus(`Failed to connect to studio server: ${err.message}`);
+      showAlert(`Failed to connect to studio server: ${err.message}. Check that the server is running and retry.`, boot);
+      drawCanvasMessage("bodeMagCanvas", "Unable to load filter response.");
+      drawCanvasMessage("bodePhaseCanvas", "Unable to load phase response.");
     }
   }
 
