@@ -15,3 +15,10 @@ __pycache__/
 *.mp3
 .DS_Store
 Thumbs.db
+
+#Local AI /design tool
+.agent/
+.agents/
+.devin/
+.gemini/
+.impeccable/

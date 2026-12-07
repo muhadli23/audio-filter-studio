@@ -314,6 +314,11 @@ def compute_metrics(
         cutoff_summary = f"fc = {cfg.cutoff_hz:.0f} Hz"
     elif cfg.band == "bandpass":
         pb_mask = (freqs >= cfg.low_cut_hz * 1.1) & (freqs <= cfg.high_cut_hz * 0.9)
+        if not np.any(pb_mask):
+            ratio = max(cfg.high_cut_hz / max(cfg.low_cut_hz, 1.0), 1.0)
+            lo_in = cfg.low_cut_hz * (ratio ** 0.2)
+            hi_in = cfg.high_cut_hz / (ratio ** 0.2)
+            pb_mask = (freqs >= lo_in) & (freqs <= hi_in)
         sb_mask = (freqs <= max(cfg.low_cut_hz * 0.5, 20.0)) | (
             freqs >= min(cfg.high_cut_hz * 2.0, 0.48 * fs)
         )
