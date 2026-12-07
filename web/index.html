@@ -16,7 +16,7 @@
             <path d="M2 12h3l2.5-6 4 12 3.5-8 2.5 2H22" />
           </svg>
         </span>
-        <span class="brand-name">filterstudio</span>
+        <h1 class="brand-name">filterstudio</h1>
       </div>
 
       <div class="topbar-center">
@@ -35,7 +35,7 @@
         </div>
         <div id="trackBadge" class="track-pill" title="Active audio signal">
           <span class="track-dot" aria-hidden="true"></span>
-          <span id="trackMetaText">Synth Music Loop · 44.1 kHz · Stereo · 6.0 s</span>
+          <span id="trackMetaText">Loading audio signal...</span>
         </div>
       </div>
 
@@ -71,7 +71,7 @@
 
           <!-- Vertical View Navigation -->
           <nav class="side-nav" aria-label="Visualization views">
-            <button class="nav-item active" data-view="bode" type="button">
+            <button class="nav-item active" data-view="bode" type="button" aria-current="page">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M3 7h8c4 0 5 10 10 10" />
                 <line x1="3" y1="20" x2="21" y2="20" />
@@ -100,10 +100,10 @@
           <section class="side-section">
             <h2 class="side-heading">Filter Band</h2>
             <div class="band-grid" role="radiogroup" aria-label="Filter band mode">
-              <button class="band-btn active" data-band="lowpass" type="button">LPF</button>
-              <button class="band-btn" data-band="highpass" type="button">HPF</button>
-              <button class="band-btn" data-band="bandpass" type="button">BPF</button>
-              <button class="band-btn" data-band="bandstop" type="button">BSF</button>
+              <button class="band-btn active" data-band="lowpass" type="button" role="radio" aria-checked="true">LPF</button>
+              <button class="band-btn" data-band="highpass" type="button" role="radio" aria-checked="false">HPF</button>
+              <button class="band-btn" data-band="bandpass" type="button" role="radio" aria-checked="false">BPF</button>
+              <button class="band-btn" data-band="bandstop" type="button" role="radio" aria-checked="false">BSF</button>
             </div>
 
             <label class="side-label" for="familySelect">Approximation Family</label>
@@ -197,14 +197,22 @@
 
       <!-- Main Light Canvas + Bottom Visualizer Dock -->
       <div class="main-column">
-        <main class="canvas-area">
+        <main class="canvas-area" id="canvasArea" aria-busy="true">
+          <h2 class="sr-only">Active Filter Analysis</h2>
+
+          <!-- Error / Recovery Banner (R-27) -->
+          <div id="studioAlertBanner" class="studio-alert" role="alert" hidden>
+            <span id="studioAlertText"></span>
+            <button id="retryBootBtn" class="studio-alert-btn" type="button">Retry</button>
+          </div>
+
           <!-- Top Active Filter Pills + Quick Presets Strip -->
           <div class="filter-strip">
             <div class="active-pills" id="activePills">
-              <span class="tag-pill" id="pillBand">LPF</span>
-              <span class="tag-pill" id="pillFamily">Butterworth</span>
-              <span class="tag-pill" id="pillCutoff">fc = 1.20 kHz</span>
-              <span class="tag-pill pill-soft" id="pillMode">Causal</span>
+              <span class="tag-pill" id="pillBand">--</span>
+              <span class="tag-pill" id="pillFamily">Loading...</span>
+              <span class="tag-pill" id="pillCutoff">--</span>
+              <span class="tag-pill pill-soft" id="pillMode">--</span>
               <button id="resetBtn" class="clear-link" type="button">Reset Default</button>
             </div>
 
@@ -220,34 +228,34 @@
           <!-- 4 Elevated White Metric Summary Cards -->
           <section class="metrics-row" aria-label="Filter and signal metrics">
             <article class="metric-card">
-              <div class="metric-dot dot-indigo" id="mOrderDot">4</div>
+              <div class="metric-dot dot-indigo" id="mOrderDot">--</div>
               <div class="metric-meta">
-                <div class="metric-value" id="mCutoffVal">fc = 1200 Hz</div>
-                <div class="metric-sub" id="mOrderSub">Effective Order: 4 · Causal</div>
+                <div class="metric-value" id="mCutoffVal">Loading...</div>
+                <div class="metric-sub" id="mOrderSub">Waiting for filter state</div>
               </div>
             </article>
 
             <article class="metric-card">
               <div class="metric-dot dot-mint">dB</div>
               <div class="metric-meta">
-                <div class="metric-value" id="mRmsVal">-14.2 dBFS</div>
-                <div class="metric-sub" id="mRmsSub">Input -14.1 dBFS (-0.1 dB)</div>
+                <div class="metric-value" id="mRmsVal">-- dBFS</div>
+                <div class="metric-sub" id="mRmsSub">Waiting for signal metrics</div>
               </div>
             </article>
 
             <article class="metric-card">
               <div class="metric-dot dot-violet">Hz</div>
               <div class="metric-meta">
-                <div class="metric-value" id="mAttenVal">65.5 dB Atten</div>
-                <div class="metric-sub" id="mRippleSub">Passband Ripple: 0.65 dB</div>
+                <div class="metric-value" id="mAttenVal">-- dB</div>
+                <div class="metric-sub" id="mRippleSub">Waiting for filter response</div>
               </div>
             </article>
 
             <article class="metric-card" id="mPeakCard">
-              <div class="metric-dot dot-coral" id="mClipDot">OK</div>
+              <div class="metric-dot dot-coral" id="mClipDot">--</div>
               <div class="metric-meta">
-                <div class="metric-value" id="mPeakVal">0.82 → 0.64</div>
-                <div class="metric-sub" id="mClipSub">Stereo peak headroom safe</div>
+                <div class="metric-value" id="mPeakVal">--</div>
+                <div class="metric-sub" id="mClipSub">Waiting for peak headroom</div>
               </div>
             </article>
           </section>
@@ -257,8 +265,8 @@
             <div class="chart-card">
               <div class="chart-card-hdr">
                 <div>
-                  <h3 class="chart-title" id="bodeTitle">Frequency Response: LPF (Low-Pass) | Butterworth (Order 4)</h3>
-                  <span class="chart-subtitle" id="bodeReadout">Hover curve to inspect exact magnitude and frequency</span>
+                  <h3 class="chart-title" id="bodeTitle">Frequency Response</h3>
+                  <span class="chart-subtitle" id="bodeReadout">Loading filter response...</span>
                 </div>
                 <div class="legend-inline" id="bodeLegend"></div>
               </div>
@@ -271,11 +279,11 @@
               <div class="chart-card-hdr">
                 <div>
                   <h3 class="chart-title" id="phaseTitle">Unwrapped Phase Response</h3>
-                  <span class="chart-subtitle" id="phaseReadout">Causal phase shift vs. frequency</span>
+                  <span class="chart-subtitle" id="phaseReadout">Loading phase response...</span>
                 </div>
                 <div class="pill-switch" role="radiogroup" aria-label="Lower Bode plot mode">
-                  <button class="pill-opt active" data-phase="phase" type="button">Phase (deg)</button>
-                  <button class="pill-opt" data-phase="group_delay" type="button">Group Delay (ms)</button>
+                  <button class="pill-opt active" data-phase="phase" type="button" role="radio" aria-checked="true">Phase (deg)</button>
+                  <button class="pill-opt" data-phase="group_delay" type="button" role="radio" aria-checked="false">Group Delay (ms)</button>
                 </div>
               </div>
               <div class="canvas-wrap canvas-med">
@@ -305,7 +313,7 @@
             <div class="chart-card">
               <div class="chart-card-hdr">
                 <div>
-                  <h3 class="chart-title" id="spectrumTitle">Frequency Spectrum: LPF (Low-Pass)</h3>
+                  <h3 class="chart-title" id="spectrumTitle">Frequency Spectrum</h3>
                   <span class="chart-subtitle">Welch power spectral density (shaded = stopband)</span>
                 </div>
                 <div class="legend-inline">
@@ -328,8 +336,8 @@
                   <span class="chart-subtitle">Click anywhere on either spectrogram to seek playback</span>
                 </div>
                 <div class="pill-switch" role="radiogroup" aria-label="Spectrogram frequency scale">
-                  <button class="pill-opt active" data-specscale="log" type="button">Log (Musical)</button>
-                  <button class="pill-opt" data-specscale="linear" type="button">Linear (Hz)</button>
+                  <button class="pill-opt active" data-specscale="log" type="button" role="radio" aria-checked="true">Log (Musical)</button>
+                  <button class="pill-opt" data-specscale="linear" type="button" role="radio" aria-checked="false">Linear (Hz)</button>
                 </div>
               </div>
               <div class="canvas-wrap canvas-med">
@@ -340,10 +348,10 @@
             <div class="chart-card">
               <div class="chart-card-hdr">
                 <div>
-                  <h3 class="chart-title" id="specFiltTitle">Filtered Spectrogram: LPF | Butterworth</h3>
+                  <h3 class="chart-title" id="specFiltTitle">Filtered Spectrogram</h3>
                   <span class="chart-subtitle">Dashed cutoff markers show active transition edge</span>
                 </div>
-                <span class="spec-scale-note" id="specDbRange">-120 dB → -40 dB</span>
+                <span class="spec-scale-note" id="specDbRange">-- dB</span>
               </div>
               <div class="canvas-wrap canvas-med">
                 <canvas id="specFiltCanvas"></canvas>
@@ -364,29 +372,29 @@
                 </svg>
                 Signal Timeline &amp; A/B Monitor
               </span>
-              <button id="dockPlayBtn" class="dock-mini-btn" type="button" title="Play / Pause (Space)">▶</button>
-              <button id="dockStopBtn" class="dock-mini-btn" type="button" title="Stop & Rewind">■</button>
-              <span id="timeReadout" class="time-readout">00:00 / 00:06</span>
-              <span id="statusBanner" class="status-inline">Ready</span>
+              <button id="dockPlayBtn" class="dock-mini-btn" type="button" title="Play / Pause (Space)" aria-label="Play audio">▶</button>
+              <button id="dockStopBtn" class="dock-mini-btn" type="button" title="Stop & Rewind" aria-label="Stop and rewind audio">■</button>
+              <span id="timeReadout" class="time-readout">00:00 / --:--</span>
+              <span id="statusBanner" class="status-inline" role="status" aria-live="polite">Loading...</span>
             </div>
 
             <div class="dock-right">
               <div class="vol-group">
-                <button id="muteBtn" class="dock-mini-btn" type="button" title="Mute / Unmute (M)">Vol</button>
+                <button id="muteBtn" class="dock-mini-btn" type="button" title="Mute / Unmute (M)" aria-pressed="false">Vol</button>
                 <input id="volSlider" class="dock-range" type="range" min="0" max="125" step="1" value="100" aria-label="Playback volume" />
                 <span id="volText" class="vol-text">100%</span>
               </div>
 
               <div class="pill-switch" role="radiogroup" aria-label="Live A/B playback source">
-                <button class="pill-opt" data-ab="original" type="button">A · Original</button>
-                <button class="pill-opt active" data-ab="filtered" type="button">B · Filtered</button>
+                <button class="pill-opt" data-ab="original" type="button" role="radio" aria-checked="false">A · Original</button>
+                <button class="pill-opt active" data-ab="filtered" type="button" role="radio" aria-checked="true">B · Filtered</button>
               </div>
 
-              <span id="clipBadge" class="clip-pill">SAFE</span>
+              <span id="clipBadge" class="clip-pill">--</span>
             </div>
           </div>
 
-          <div class="bar-visualizer-wrap" id="barDockWrap">
+          <div class="bar-visualizer-wrap" id="barDockWrap" tabindex="0" role="slider" aria-label="Audio timeline scrubber" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="00:00 of 00:00">
             <div id="barTooltip" class="bar-tooltip" hidden>00:00 · Filtered (B)</div>
             <canvas id="barVisualizerCanvas"></canvas>
           </div>
