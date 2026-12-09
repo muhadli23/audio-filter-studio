@@ -48,13 +48,6 @@
           </svg>
           <span>Export</span>
         </button>
-        <button id="openGuideBtn" class="topbar-icon-btn" type="button" title="Quick Guide & Shortcuts (F1)" aria-label="Quick Guide">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="10" />
-            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-            <line x1="12" y1="17" x2="12.01" y2="17" />
-          </svg>
-        </button>
       </div>
     </header>
 
@@ -62,13 +55,6 @@
       <!-- Left Dark Charcoal Sidebar -->
       <aside class="sidebar">
         <div class="sidebar-top">
-          <button id="playCtaBtn" class="mint-cta" type="button" title="Play or pause real-time audio (Space)">
-            <svg id="playCtaIcon" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <polygon points="6 4 20 12 6 20 6 4" />
-            </svg>
-            <span id="playCtaLabel">Play Audio</span>
-          </button>
-
           <!-- Vertical View Navigation -->
           <nav class="side-nav" aria-label="Visualization views">
             <button class="nav-item active" data-view="bode" type="button">
@@ -198,16 +184,8 @@
       <!-- Main Light Canvas + Bottom Visualizer Dock -->
       <div class="main-column">
         <main class="canvas-area">
-          <!-- Top Active Filter Pills + Quick Presets Strip -->
+          <!-- Quick Presets & Reset Strip -->
           <div class="filter-strip">
-            <div class="active-pills" id="activePills">
-              <span class="tag-pill" id="pillBand">LPF</span>
-              <span class="tag-pill" id="pillFamily">Butterworth</span>
-              <span class="tag-pill" id="pillCutoff">fc = 1.20 kHz</span>
-              <span class="tag-pill pill-soft" id="pillMode">Causal</span>
-              <button id="resetBtn" class="clear-link" type="button">Reset Default</button>
-            </div>
-
             <div class="preset-pills" aria-label="Quick musical presets">
               <span class="preset-caption">Presets:</span>
               <button class="preset-chip" data-preset="warm_lpf" type="button">Warm LPF</button>
@@ -215,18 +193,11 @@
               <button class="preset-chip" data-preset="radio_bpf" type="button">Radio BPF</button>
               <button class="preset-chip" data-preset="mid_scoop" type="button">Mid Scoop</button>
             </div>
+            <button id="resetBtn" class="clear-link" type="button">Reset Default</button>
           </div>
 
-          <!-- 4 Elevated White Metric Summary Cards -->
+          <!-- 3 Elevated White Metric Summary Cards -->
           <section class="metrics-row" aria-label="Filter and signal metrics">
-            <article class="metric-card">
-              <div class="metric-dot dot-indigo" id="mOrderDot">4</div>
-              <div class="metric-meta">
-                <div class="metric-value" id="mCutoffVal">fc = 1200 Hz</div>
-                <div class="metric-sub" id="mOrderSub">Effective Order: 4 · Causal</div>
-              </div>
-            </article>
-
             <article class="metric-card">
               <div class="metric-dot dot-mint">dB</div>
               <div class="metric-meta">
@@ -381,8 +352,6 @@
                 <button class="pill-opt" data-ab="original" type="button">A · Original</button>
                 <button class="pill-opt active" data-ab="filtered" type="button">B · Filtered</button>
               </div>
-
-              <span id="clipBadge" class="clip-pill">SAFE</span>
             </div>
           </div>
 
@@ -423,45 +392,6 @@
       <div class="modal-foot">
         <button class="btn-ghost" data-close-modal="exportModal" type="button">Cancel</button>
         <button id="confirmExportBtn" class="btn-indigo" type="button">Download File</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Clean White Modal: Quick Guide -->
-  <div id="guideModal" class="modal-backdrop" hidden>
-    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="guideModalTitle">
-      <div class="modal-hdr">
-        <h2 id="guideModalTitle">Quick Guide &amp; Keyboard Shortcuts</h2>
-        <button class="modal-close" data-close-modal="guideModal" type="button" aria-label="Close">×</button>
-      </div>
-      <div class="modal-body">
-        <div class="guide-grid">
-          <div>
-            <h3>Keyboard Shortcuts</h3>
-            <ul class="shortcut-list">
-              <li><kbd>Space</kbd> Play / Pause audio</li>
-              <li><kbd>A</kbd> / <kbd>B</kbd> Switch Original vs. Filtered</li>
-              <li><kbd>L</kbd> / <kbd>M</kbd> Toggle Loop / Mute</li>
-              <li><kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> Switch visualization view</li>
-              <li><kbd>Ctrl+O</kbd> Open local audio file</li>
-              <li><kbd>Ctrl+E</kbd> Export filtered audio</li>
-            </ul>
-          </div>
-          <div>
-            <h3>Filter Families</h3>
-            <ul class="family-guide">
-              <li><strong>Butterworth:</strong> Flattest passband, natural roll-off.</li>
-              <li><strong>Chebyshev I:</strong> Steeper slope with passband ripple (Rp).</li>
-              <li><strong>Chebyshev II:</strong> Flat passband, notched stopband (Rs).</li>
-              <li><strong>Elliptic:</strong> Steepest cutoff for order N; ripples in both bands.</li>
-              <li><strong>Bessel:</strong> Flattest group delay, minimal transient ringing.</li>
-              <li><strong>Ideal (FFT):</strong> Brick-wall reference; shows Gibbs ringing.</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-      <div class="modal-foot">
-        <button class="btn-indigo" data-close-modal="guideModal" type="button">Got it</button>
       </div>
     </div>
   </div>

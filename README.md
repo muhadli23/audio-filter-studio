@@ -71,14 +71,6 @@ Jalankan server tanpa membuka tab browser otomatis:
 python main.py --no-browser
 ```
 
-Versi desktop Tkinter lama tersedia secara opsional:
-
-```powershell
-python main.py --legacy-tk
-```
-
-Mode Tkinter memerlukan komponen Tcl/Tk yang disertakan dalam instalasi Python.
-
 ## Menjalankan tes
 
 ```powershell

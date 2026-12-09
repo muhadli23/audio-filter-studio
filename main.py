@@ -1,4 +1,4 @@
-"""Entry point for Non-Ideal Audio Filter Studio (Web UI default + optional Tkinter mode)."""
+"""Entry point for Non-Ideal Audio Filter Studio (Local Web UI)."""
 
 from __future__ import annotations
 
@@ -30,19 +30,7 @@ def main() -> None:
         action="store_true",
         help="Start the local Web UI server without auto-opening a browser tab.",
     )
-    parser.add_argument(
-        "--legacy-tk",
-        action="store_true",
-        help="Launch the legacy Tkinter desktop window instead of the Web UI.",
-    )
     args = parser.parse_args()
-
-    if args.legacy_tk:
-        from app import AudioFilterStudioApp
-
-        app = AudioFilterStudioApp(initial_file=args.file)
-        app.mainloop()
-        return
 
     port = args.port if args.port > 0 else find_free_port(8765)
     server, _state = create_server(host="127.0.0.1", port=port, initial_file=args.file)

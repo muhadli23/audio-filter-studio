@@ -420,34 +420,14 @@
   }
 
   function updatePlayButtons() {
-    const cta = $("playCtaBtn");
-    const lbl = $("playCtaLabel");
-    const icon = $("playCtaIcon");
     const dockBtn = $("dockPlayBtn");
-    if (audio.isPlaying) {
-      cta.classList.add("is-playing");
-      lbl.textContent = "Pause Audio";
-      icon.innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
-      dockBtn.textContent = "⏸";
-    } else {
-      cta.classList.remove("is-playing");
-      lbl.textContent = "Play Audio";
-      icon.innerHTML = '<polygon points="6 4 20 12 6 20 6 4"/>';
-      dockBtn.textContent = "▶";
-    }
+    dockBtn.textContent = audio.isPlaying ? "⏸" : "▶";
+    dockBtn.classList.toggle("is-playing", audio.isPlaying);
   }
 
   function updateClipIndicators() {
     if (!appState) return;
     const m = appState.metrics;
-    const activePeak = abMode === "original" ? m.peak_in : m.peak_out;
-    const livePeak = isMuted ? 0 : activePeak * (volumePct / 100);
-    const liveClip = livePeak > 1.0;
-
-    const pill = $("clipBadge");
-    pill.textContent = liveClip ? "CLIP" : "SAFE";
-    pill.classList.toggle("is-clip", liveClip);
-
     const card = $("mPeakCard");
     const dot = $("mClipDot");
     const sub = $("mClipSub");
@@ -515,25 +495,11 @@
     $("compareAllToggle").checked = view_options.compare_all;
     $("loopToggle").checked = loopEnabled;
 
-    // Nav badge & active pills
+    // Nav badge
     const effOrd = metrics.effective_order == null ? "FFT" : `N=${metrics.effective_order}`;
     $("navOrderBadge").textContent = effOrd;
 
-    const bandMap = { lowpass: "LPF", highpass: "HPF", bandpass: "BPF", bandstop: "BSF" };
-    $("pillBand").textContent = bandMap[config.band] || config.band.toUpperCase();
-    $("pillFamily").textContent = famInfo ? famInfo.label : config.family;
-    $("pillCutoff").textContent = isSingle
-      ? `fc = ${fmtFreq(config.cutoff_hz)}`
-      : `${fmtFreq(config.low_cut_hz)} – ${fmtFreq(config.high_cut_hz)}`;
-    $("pillMode").textContent = isIdeal ? "FFT Brick-Wall" : config.zero_phase ? "Zero-Phase (2×)" : "Causal";
-
     // Metric Cards
-    $("mOrderDot").textContent = metrics.effective_order == null ? "∞" : String(metrics.effective_order);
-    $("mCutoffVal").textContent = isSingle ? fmtFreq(config.cutoff_hz) : `${fmtFreq(config.low_cut_hz)}–${fmtFreq(config.high_cut_hz)}`;
-    $("mOrderSub").textContent = isIdeal
-      ? "FFT Brick-Wall · Zero-Phase"
-      : `Effective Order: ${metrics.effective_order} · ${config.zero_phase ? "Zero-Phase" : "Causal"}`;
-
     $("mRmsVal").textContent = `${metrics.output_rms_db.toFixed(1)} dBFS`;
     const sign = metrics.energy_change_db >= 0 ? "+" : "";
     $("mRmsSub").textContent = `Input ${metrics.input_rms_db.toFixed(1)} dBFS (${sign}${metrics.energy_change_db.toFixed(1)} dB)`;
@@ -1390,7 +1356,6 @@
     });
 
     // Transport & A/B
-    $("playCtaBtn").addEventListener("click", () => audio.togglePlay());
     $("dockPlayBtn").addEventListener("click", () => audio.togglePlay());
     $("dockStopBtn").addEventListener("click", () => audio.stop());
 
@@ -1474,13 +1439,10 @@
       });
     }
 
-    // Modals (Export & Guide)
+    // Modal (Export)
     $("openExportBtn").addEventListener("click", () => {
       $("exportClipAlert").hidden = !(appState && appState.metrics.clipping_risk);
       $("exportModal").hidden = false;
-    });
-    $("openGuideBtn").addEventListener("click", () => {
-      $("guideModal").hidden = false;
     });
 
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
@@ -1507,12 +1469,6 @@
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         $("exportModal").hidden = true;
-        $("guideModal").hidden = true;
-        return;
-      }
-      if (e.key === "F1") {
-        e.preventDefault();
-        $("guideModal").hidden = false;
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {

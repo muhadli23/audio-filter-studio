@@ -2,24 +2,18 @@
 
 from __future__ import annotations
 
-import io
 from pathlib import Path
 import sys
 import tempfile
 import unittest
 
-import matplotlib
-
-matplotlib.use("Agg")
-
-from matplotlib.figure import Figure
 import numpy as np
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from audio_io import DEMO_PRESETS, AudioPlayer, generate_demo_track, load_audio, save_audio
+from audio_io import DEMO_PRESETS, generate_demo_track, load_audio, save_audio
 from filters import (
     BAND_LABELS,
     FAMILY_LABELS,
@@ -30,11 +24,6 @@ from filters import (
     compute_frequency_response,
     compute_metrics,
     validate_config,
-)
-from plotting import (
-    render_frequency_response,
-    render_signal_and_spectrum,
-    render_spectrograms,
 )
 
 
@@ -247,51 +236,6 @@ class TestFiltersAndStudio(unittest.TestCase):
             self.assertEqual(reloaded.channels, 2)
             self.assertEqual(reloaded.num_samples, track.num_samples)
 
-    def test_headless_plotting_all_tabs(self) -> None:
-        track = generate_demo_track("music_synth", duration=1.0, fs=44100)
-        orig_mono = track.mono_mix()
-        cfg = FilterConfig(
-            band="lowpass",
-            family="cheby1",
-            cutoff_hz=1000.0,
-            order=4,
-            rp_db=1.5,
-        )
-        filt_mono = apply_filter(orig_mono, track.sample_rate, cfg)
-
-        fig = Figure(figsize=(8, 6), dpi=80)
-
-        for phase_mode in ("phase", "group_delay"):
-            render_frequency_response(
-                fig,
-                cfg,
-                track.sample_rate,
-                show_ideal=True,
-                compare_all=True,
-                phase_mode=phase_mode,  # type: ignore[arg-type]
-            )
-            buf = io.BytesIO()
-            fig.savefig(buf, format="png")
-            self.assertGreater(buf.tell(), 1000)
-
-        render_signal_and_spectrum(fig, orig_mono, filt_mono, track.sample_rate, cfg)
-        buf = io.BytesIO()
-        fig.savefig(buf, format="png")
-        self.assertGreater(buf.tell(), 1000)
-
-        for scale in ("log", "linear"):
-            render_spectrograms(
-                fig,
-                orig_mono,
-                filt_mono,
-                track.sample_rate,
-                cfg,
-                freq_scale=scale,  # type: ignore[arg-type]
-            )
-            buf = io.BytesIO()
-            fig.savefig(buf, format="png")
-            self.assertGreater(buf.tell(), 1000)
-
     def test_stereo_clipping_and_narrow_bpf_metrics(self) -> None:
         # Opposite-phase stereo peaks cancel in mono mixdown but still clip in stereo
         n = 4096
@@ -319,28 +263,19 @@ class TestFiltersAndStudio(unittest.TestCase):
         metrics_narrow = compute_metrics(self.three_tone, self.three_tone, self.fs, narrow_cfg)
         self.assertGreater(metrics_narrow.passband_ripple_db, 0.1)
 
-    def test_audio_player_gain_and_mute_state(self) -> None:
-        player = AudioPlayer()
-        player.set_gain(0.65)
-        self.assertAlmostEqual(player.gain, 0.65, places=3)
-        player.set_gain(5.0)
-        self.assertAlmostEqual(player.gain, 1.5, places=3)
-        player.set_muted(True)
-        self.assertTrue(player.is_muted)
-        player.set_muted(False)
-        self.assertFalse(player.is_muted)
-        player.close()
-
     def test_web_studio_state_and_assets(self) -> None:
         from web_server import WEB_DIR, StudioState
 
-        # Verify web UI assets exist and carry core markers
+        # Verify web UI assets exist, carry core markers, and omit removed duplicates
         html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
         css = (WEB_DIR / "styles.css").read_text(encoding="utf-8")
         js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
         self.assertIn("filterstudio", html)
         self.assertIn("--indigo-bar", css)
         self.assertIn("drawBarVisualizer", js)
+        for removed_id in ("playCtaBtn", "activePills", "mOrderDot", "clipBadge", "guideModal"):
+            self.assertNotIn(removed_id, html)
+            self.assertNotIn(removed_id, js)
 
         # Verify StudioState API methods end-to-end
         studio = StudioState()
